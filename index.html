@@ -84,6 +84,7 @@
     </label>
     <label><input type="checkbox" id="walls" checked> Walls kill</label>
     <label><input type="checkbox" id="auto" checked> Auto restart</label>
+    <label><input type="checkbox" id="obst" checked> Obstacles</label>
   </div>
   <div class="dpad">
     <button class="up" data-dir="up">▲</button>
@@ -119,6 +120,25 @@
     const options = HUES.filter(h => diff(h) > 35);   // keep food visible against the snake
     foodHue = options[Math.floor(Math.random() * options.length)];
   }
+
+  // obstacles: stone blocks that end the game on contact. They are never placed
+  // touching each other (even diagonally), so a block can't wall food off.
+  const START_OBSTACLES = 5, MAX_OBSTACLES = 16, OBSTACLE_EVERY = 3;   // one more per 3 foods
+  let obstacles = [];
+  const isObstacle = (x, y) => obstacles.some(([ox, oy]) => ox === x && oy === y);
+  function addObstacle() {
+    const [hx, hy] = snake[0];
+    const ok = [];
+    for (let x = 0; x < N; x++)
+      for (let y = 0; y < N; y++) {
+        if (Math.max(Math.abs(x - hx), Math.abs(y - hy)) <= 3) continue;      // keep clear of the head
+        if (snake.some(([sx, sy]) => sx === x && sy === y)) continue;
+        if (food && food[0] === x && food[1] === y) continue;
+        if (obstacles.some(([ox, oy]) => Math.abs(ox - x) <= 1 && Math.abs(oy - y) <= 1)) continue;
+        ok.push([x, y]);
+      }
+    if (ok.length) obstacles.push(ok[Math.floor(Math.random() * ok.length)]);
+  }
   // storage can be blocked (sandboxed frames, data: URLs) — keep best score in memory then
   const store = {
     get() { try { return +(localStorage.getItem('snake-best') || 0); } catch { return 0; } },
@@ -135,14 +155,16 @@
     snakeHue = START_HUE;
     score = 0;
     scoreEl.textContent = 0;
+    obstacles = [];
     placeFood();
+    if ($('obst').checked) for (let i = 0; i < START_OBSTACLES; i++) addObstacle();
   }
 
   function placeFood() {
     const free = [];
     for (let x = 0; x < N; x++)
       for (let y = 0; y < N; y++)
-        if (!snake.some(([sx, sy]) => sx === x && sy === y)) free.push([x, y]);
+        if (!snake.some(([sx, sy]) => sx === x && sy === y) && !isObstacle(x, y)) free.push([x, y]);
     food = free.length ? free[Math.floor(Math.random() * free.length)] : null;
     pickFoodHue();
   }
@@ -168,6 +190,8 @@
       return gameOver();
     }
 
+    if (isObstacle(hx, hy)) return gameOver();
+
     const eating = food && hx === food[0] && hy === food[1];
     // tail moves away this tick unless we're eating, so it's safe to enter
     const body = eating ? snake : snake.slice(0, -1);
@@ -181,6 +205,7 @@
       snakeHue = foodHue;          // snake takes the colour of the food it ate
       placeFood();
       if (!food) return win();
+      if ($('obst').checked && score % OBSTACLE_EVERY === 0 && obstacles.length < MAX_OBSTACLES) addObstacle();
     } else {
       snake.pop();
     }
@@ -194,6 +219,17 @@
     for (let x = 0; x < N; x++)
       for (let y = 0; y < N; y++)
         if ((x + y) % 2) ctx.fillRect(x * C, y * C, C, C);
+
+    // obstacles: bevelled stone blocks
+    for (const [ox, oy] of obstacles) {
+      const x = ox * C + 1, y = oy * C + 1, w = C - 2;
+      ctx.fillStyle = '#5b665d';
+      roundRect(x, y, w, w, 4);
+      ctx.fillStyle = '#7d897f';
+      roundRect(x + 2, y + 2, w - 5, w - 5, 3);
+      ctx.fillStyle = '#4a554c';
+      ctx.fillRect(x + w * 0.3, y + w * 0.5, w * 0.4, 2);
+    }
 
     // food
     if (food) {
@@ -343,6 +379,10 @@
     $('speed').blur();
   });
   $('walls').addEventListener('change', () => $('walls').blur());
+  $('obst').addEventListener('change', () => {
+    $('obst').blur();
+    if (!$('obst').checked) { obstacles = []; draw(); }   // switching off clears them; switching on applies next game
+  });
   $('auto').addEventListener('change', () => {
     $('auto').blur();
     if (!$('auto').checked && state === 'over') {   // switched off during a countdown
